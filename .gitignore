@@ -37,6 +37,7 @@
 !msvcad.cpp
 !simplecad.cpp
 !missioncad.cpp
+!joints.c
 !scintlua.cpp
 !helpers.cpp
 !includes.hpp

@@ -98,6 +98,239 @@ cfg_em(){
 source /home/super/msv/emsdk/emsdk_env.sh
 }
 
+_fetch_ch32v203c8t6_freertos() {
+    local target_dir="${1:-ch32v203c8t6_freertos}"
+    local cache_tar="/tmp/ch32v20x-main.tar.gz"
+    local tmp_dir
+    tmp_dir="$(mktemp -d)"
+    trap 'rm -rf "$tmp_dir"' RETURN
+
+    if [[ ! -f "$cache_tar" ]] || ! gzip -t "$cache_tar" 2>/dev/null; then
+        local host="https://github.com"
+        local repo_path="openwch/ch32v20x/archive/refs/heads/main.tar.gz"
+        echo "Downloading CH32V20x archive..."
+        curl -fL -A "Mozilla/5.0" "${host}/${repo_path}" -o "$cache_tar" || return 1
+    else
+        echo "Using cached archive: $cache_tar"
+    fi
+
+    echo "Extracting FreeRTOS and SDK files..."
+    tar -xzf "$cache_tar" -C "$tmp_dir" \
+        "ch32v20x-main/EVT/EXAM/FreeRTOS" \
+        "ch32v20x-main/EVT/EXAM/SRC/Core" \
+        "ch32v20x-main/EVT/EXAM/SRC/Debug" \
+        "ch32v20x-main/EVT/EXAM/SRC/Ld" \
+        "ch32v20x-main/EVT/EXAM/SRC/Peripheral" \
+        "ch32v20x-main/EVT/EXAM/SRC/Startup/startup_ch32v20x_D6.S" || return 1
+
+    local src_root="$tmp_dir/ch32v20x-main/EVT/EXAM"
+
+    # Locate the directory containing FreeRTOSConfig.h dynamically
+    local user_dir
+    user_dir="$(dirname "$(find "$src_root/FreeRTOS" -name "FreeRTOSConfig.h" | head -n 1)")"
+    local rtos_dir
+    rtos_dir="$(dirname "$(find "$src_root/FreeRTOS" -name "tasks.c" | head -n 1)")"
+
+	rm -rf ch32v203c8t6_freertos
+
+    mkdir -p "$target_dir"/{src,inc,sdk,freertos}
+
+    # 1. FreeRTOS kernel + RISC-V port
+    cp -r "$rtos_dir/"* "$target_dir/freertos/"
+
+    # 2. User application files (main.c, ch32v20x_it.c, FreeRTOSConfig.h, etc.)
+    cp "$user_dir/"*.c "$target_dir/src/"
+    cp "$user_dir/"*.h "$target_dir/inc/"
+
+    # 3. WCH SDK Core, Debug, Peripheral drivers, Startup (D6), and Linker script
+    cp -r "$src_root/SRC/Core" "$target_dir/sdk/"
+    cp -r "$src_root/SRC/Debug" "$target_dir/sdk/"
+    cp -r "$src_root/SRC/Peripheral" "$target_dir/sdk/"
+    cp -r "$src_root/SRC/Startup" "$target_dir/sdk/"
+    cp -r "$src_root/SRC/Ld" "$target_dir/sdk/"
+
+    echo "Done! Files ready in ./$target_dir"
+}
+_build_ch32v203c8t6_freertos() {
+    local proj_dir="${1:-ch32v203c8t6_freertos}"
+    local build_dir="$proj_dir/build"
+    local target="firmware"
+
+    local prefix=""
+    if [[ -x "$proj_dir/RISC-V Embedded GCC15/bin/riscv32-wch-elf-gcc" ]]; then
+        prefix="$proj_dir/RISC-V Embedded GCC15/bin/riscv32-wch-elf-"
+    else
+        for p in riscv32-wch-elf- riscv-none-elf- riscv64-unknown-elf- riscv-none-embed-; do
+            if command -v "${p}gcc" >/dev/null 2>&1; then
+                prefix="$p"
+                break
+            fi
+        done
+    fi
+
+    if [[ -z "$prefix" ]]; then
+        echo "Error: riscv32-wch-elf-gcc not found." >&2
+        return 1
+    fi
+
+    local CC="${prefix}gcc"
+    local OBJCOPY="${prefix}objcopy"
+    local SIZE="${prefix}size"
+
+    local gcc_major
+    gcc_major="$("$CC" -dumpversion | cut -d. -f1)"
+    local march="rv32imacxw"
+    if [[ "$gcc_major" -ge 12 ]]; then
+        march="rv32imacxw_zicsr"
+    fi
+
+    echo "Using toolchain: $CC (GCC $gcc_major, -march=$march)"
+
+    local COMMON_FLAGS=(
+        -march="$march"
+        -mabi=ilp32
+        -msmall-data-limit=8
+        -Os
+        -ffunction-sections
+        -fdata-sections
+        -Wall
+        -DCH32V20x_D6
+    )
+
+    local port_dir
+    port_dir="$(dirname "$(find "$proj_dir/freertos" -name "port.c" | head -n 1)")"
+
+    local INC_FLAGS=(
+        "-I$proj_dir/inc"
+        "-I$proj_dir/sdk/Core"
+        "-I$proj_dir/sdk/Debug"
+        "-I$proj_dir/sdk/Peripheral/inc"
+        "-I$proj_dir/freertos/include"
+        "-I$port_dir"
+    )
+
+    while IFS= read -r ext_dir; do
+        INC_FLAGS+=("-I$ext_dir")
+    done < <(find "$port_dir" -type d -name "RV32I*")
+
+    local LD_SCRIPT="$proj_dir/sdk/Ld/Link.ld"
+    local LDFLAGS=(
+        "${COMMON_FLAGS[@]}"
+        -T "$LD_SCRIPT"
+        -nostartfiles
+        -Xlinker --gc-sections
+        -Wl,--defsym=__freertos_irq_stack_top=_eusrstack
+        -Wl,-Map="$build_dir/$target.map"
+        --specs=nano.specs
+        --specs=nosys.specs
+    )
+
+    local C_SRCS=()
+    while IFS= read -r f; do C_SRCS+=("$f"); done < <(
+        find "$proj_dir/src" \
+             "$proj_dir/sdk/Core" \
+             "$proj_dir/sdk/Debug" \
+             "$proj_dir/sdk/Peripheral/src" \
+             "$proj_dir/freertos" \
+             -maxdepth 2 -name "*.c"
+    )
+
+    C_SRCS+=(
+        "$port_dir/port.c"
+        "$proj_dir/freertos/portable/MemMang/heap_4.c"
+    )
+
+    local port_asm
+    port_asm="$(find "$port_dir" -iname "portasm.S" | head -n 1)"
+
+    local ASM_SRCS=(
+        "$proj_dir/sdk/Startup/startup_ch32v20x_D6.S"
+        "$port_asm"
+    )
+
+    mkdir -p "$build_dir"
+    local OBJS=()
+
+    for src in "${C_SRCS[@]}"; do
+        local obj="$build_dir/$(basename "${src%.c}").o"
+        "$CC" "${COMMON_FLAGS[@]}" "${INC_FLAGS[@]}" -std=gnu99 -c "$src" -o "$obj" || return 1
+        OBJS+=("$obj")
+    done
+
+    for src in "${ASM_SRCS[@]}"; do
+        local obj="$build_dir/$(basename "${src%.S}").o"
+        "$CC" "${COMMON_FLAGS[@]}" "${INC_FLAGS[@]}" -x assembler-with-cpp -c "$src" -o "$obj" || return 1
+        OBJS+=("$obj")
+    done
+
+    "$CC" "${LDFLAGS[@]}" "${OBJS[@]}" -o "$build_dir/$target.elf" || return 1
+    "$OBJCOPY" -O ihex "$build_dir/$target.elf" "$build_dir/$target.hex" || return 1
+    "$OBJCOPY" -O binary "$build_dir/$target.elf" "$build_dir/$target.bin" || return 1
+
+    echo "Build succeeded! Outputs:"
+    echo "  ELF: $build_dir/$target.elf"
+    echo "  HEX: $build_dir/$target.hex"
+    echo "  BIN: $build_dir/$target.bin"
+    "$SIZE" "$build_dir/$target.elf"
+}
+
+_tmp_extrair_olx() {
+    local dias="${1:-5}"
+    local pasta_saida="${2:-$HOME/fotos_olx}"
+    local cache_chrome="$HOME/.cache/google-chrome"
+
+    mkdir -p "$pasta_saida"
+    echo "A procurar imagens da OLX nos últimos $dias dias..."
+
+    python3 - "$dias" "$pasta_saida" "$cache_chrome" << 'PYEOF'
+import sys, os, glob, re, time
+
+dias = int(sys.argv[1])
+pasta_saida = sys.argv[2]
+cache_chrome = sys.argv[3]
+
+limite_tempo = time.time() - (dias * 86400)
+ficheiros = glob.glob(os.path.join(cache_chrome, "*", "Cache", "Cache_Data", "*"))
+extraidas = 0
+
+for path in ficheiros:
+    try:
+        st = os.stat(path)
+        if st.st_mtime < limite_tempo or st.st_size < 15000:
+            continue
+        with open(path, "rb") as f:
+            data = f.read()
+        if b"olxcdn.com" in data:
+            m_webp = re.search(b"RIFF.{4}WEBP", data)
+            if m_webp:
+                start = m_webp.start()
+                size = int.from_bytes(data[start+4:start+8], "little") + 8
+                out = os.path.join(pasta_saida, f"olx_{extraidas:03d}.webp")
+                with open(out, "wb") as o:
+                    o.write(data[start:start+size])
+                extraidas += 1
+            elif b"\xff\xd8\xff" in data:
+                start = data.find(b"\xff\xd8\xff")
+                end = data.rfind(b"\xff\xd9") + 2
+                if end > start:
+                    out = os.path.join(pasta_saida, f"olx_{extraidas:03d}.jpg")
+                    with open(out, "wb") as o:
+                        o.write(data[start:end])
+                    extraidas += 1
+    except Exception:
+        pass
+
+print(f"Concluído! {extraidas} fotos guardadas em: {pasta_saida}")
+PYEOF
+}
+
+
+
+
+
+
+
+
 _build_liblua_esp() {
     local LUA_SRC="${1:-/home/super/msv/common/lua-5.5.1/src}"
     local ESP_TOOL_BIN="${2:-$HOME/.espressif/tools/xtensa-esp-elf/esp-15.2.0_20251204/xtensa-esp-elf/bin}"

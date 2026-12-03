@@ -64,7 +64,7 @@ canvas:focus {
 
     <div class="canvas-container">
         <!-- Open CASCADE and Emscripten share this primary canvas element -->
-        <canvas id="canvas" width="250" height="150" tabindex="0" oncontextmenu="event.preventDefault()">
+        <canvas id="canvas" width="250" height="150" tabindex="0" autofocus oncontextmenu="event.preventDefault()">
 			
 		</canvas>
     </div>
@@ -469,7 +469,25 @@ window.addEventListener('unhandledrejection', event => {
             container.style.visibility = 'visible';
         }
 
+{
+	const canvas = document.getElementById('canvas');
 
+function lockFocus() {
+  if (document.activeElement !== canvas) {
+    canvas.focus({ preventScroll: true });
+  }
+}
+
+// 1. Focus immediately when the DOM is ready
+window.addEventListener('DOMContentLoaded', lockFocus);
+
+// 2. Re-focus whenever the canvas loses focus
+canvas.addEventListener('blur', () => setTimeout(lockFocus, 0));
+
+// 3. Re-focus when the user clicks anywhere on the page or returns to the browser tab
+document.addEventListener('pointerdown', () => setTimeout(lockFocus, 0));
+window.addEventListener('focus', lockFocus);
+}
 
 
 

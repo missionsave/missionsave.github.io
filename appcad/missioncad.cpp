@@ -31,7 +31,43 @@
 #include <cmath>
 #include <string>
 #include <vector>
+#include <TopoDS_Shape.hxx>
+#include <TopLoc_Location.hxx>
+#include <gp_Trsf.hxx>
+#include <gp_XYZ.hxx>
+#include <iostream>
+#include <iomanip>
 
+void PrintLocation(const TopLoc_Location &aLoc) {
+
+    if (aLoc.IsIdentity()) {
+        std::cout << "Localização: Identidade (sem transformação aplicada)." << std::endl;
+        return;
+    }
+
+    // Converter para transformação geométrica (gp_Trsf)
+    gp_Trsf aTrsf = aLoc.Transformation();
+
+    // 1. Imprimir o vetor de translação
+    gp_XYZ aTrans = aTrsf.TranslationPart();
+    std::cout << "Translação (X, Y, Z): " 
+              << aTrans.X() << ", " 
+              << aTrans.Y() << ", " 
+              << aTrans.Z() << std::endl;
+
+    // 2. Imprimir o fator de escala
+    std::cout << "Escala: " << aTrsf.ScaleFactor() << std::endl;
+
+    // 3. Imprimir a matriz de transformação completa (3 linhas x 4 colunas)
+    std::cout << "Matriz de Transformação:" << std::endl;
+    for (int i = 1; i <= 3; ++i) {
+        for (int j = 1; j <= 4; ++j) {
+            std::cout << std::setw(12) << std::fixed << std::setprecision(4) 
+                      << aTrsf.Value(i, j) << " ";
+        }
+        std::cout << std::endl;
+    }
+}
 
 // mallinfo_stub.c -sMALLOC=mimalloc
 #include <malloc.h>
@@ -272,6 +308,7 @@ struct luadraw {
 };
 luadraw *current_part = nullptr;
 vector<luadraw *> vlua;
+unordered_map<string,luadraw *> ulua;
 
 float globalratio;
 TopoDS_Shape sphereBase;
@@ -9228,7 +9265,7 @@ struct OCC_Viewer : public Fl_Windowe {
       if ((abs(x - mousex) > 5 || abs(y - mousey) > 5) && elapsedMs > 50) {
         mousex = x;
         mousey = y;
-		cotm(mousex,mousey,w(),h());
+		// cotm(mousex,mousey,w(),h());
         ev_highlight(ctx);
         lastTime = now;
       }
@@ -12087,6 +12124,7 @@ luadraw* Part(const std::string &_name){
   obj->ashape->SetOwner(wrapper);
 
   vlua.push_back(obj);
+  ulua[new_name]=obj;
 
   current_part->current_location = TopLoc_Location();
   // current_part->Originl=Originl();
@@ -21040,6 +21078,7 @@ void lua_str(const string &str, bool isfile) {
 	  
 	  tlp=TopLoc_Location();
 	  vlua.clear();
+	  ulua.clear();
 	  for (auto& [k, v] : umaterial) delete v;
 	  umaterial.clear();
   
@@ -21198,6 +21237,210 @@ void lua_str__(const string &str, bool isfile) {
     // lua_mtx.unlock();
 	Fl::awake();
   }).detach();
+}
+
+// region motion 
+#include <functional>
+#include <string>
+
+class gp_Trsf;
+
+// Chamado uma vez por PEÇA a cada pacote de matrizes.
+//   idx : índice da junta
+//   part: nome da peça (== chave em ulua[]), vindo do pacote 0x58
+//   T   : transformação repouso->atual (acumulada: já inclui as juntas-pai)
+// Todas as peças da mesma junta recebem a mesma T (peças "coladas").
+// Corre na thread do receptor — marshal para a thread do viewer.
+using PartTransformFn = std::function<void(int idx, const std::string& part,
+                                           const gp_Trsf& T)>;
+
+// Chamado no fim de cada pacote de matrizes (para um único Redraw/Update).
+using FrameDoneFn = std::function<void()>;
+
+int  occt_joints_start(int port, PartTransformFn cb, FrameDoneFn done = nullptr); // 0 = ok
+void occt_joints_stop();
+ 
+
+#include <atomic>
+#include <thread>
+#include <vector>
+#include <string>
+#include <cstring>
+#include <cstdint>
+#include <cstdio>
+
+#ifdef _WIN32
+  #include <winsock2.h>
+  #include <ws2tcpip.h>
+  #define CLOSE_SOCK closesocket
+#else
+  #include <sys/socket.h>
+  #include <netinet/in.h>
+  #include <netinet/tcp.h>
+  #include <unistd.h>
+  #include <arpa/inet.h>
+  #define CLOSE_SOCK close
+#endif
+
+#include <gp_Trsf.hxx>
+
+namespace {
+
+constexpr uint8_t HDR        = 0xAA;
+constexpr uint8_t SYNC_TRS   = 0x57;
+constexpr uint8_t SYNC_NOMES = 0x58;
+constexpr int     MAXJ       = 16;
+constexpr int     MAX_PARTS  = 4;
+constexpr int     PART_LEN   = 16;
+
+#pragma pack(push, 1)
+struct PacoteTRS {            // 775 bytes
+    uint8_t  header;
+    uint8_t  tipo;
+    uint32_t seq;
+    uint8_t  count;
+    float    trsf[MAXJ][12];
+};
+
+struct JuntaNomes {           // 65 bytes
+    uint8_t nparts;
+    char    part[MAX_PARTS][PART_LEN];   // NUL só se couber
+};
+
+struct PacoteNomes {          // 1043 bytes
+    uint8_t    header;
+    uint8_t    tipo;
+    uint8_t    count;
+    JuntaNomes j[MAXJ];
+};
+#pragma pack(pop)
+
+std::atomic<bool> g_run{false};
+std::thread       g_thread;
+PartTransformFn   g_cb;
+FrameDoneFn       g_done;
+
+// g_parts[idx] = nomes das peças da junta idx (só tocado na thread do receptor)
+std::vector<std::vector<std::string>> g_parts;
+
+void apply_nomes(const PacoteNomes& p) {
+    int n = p.count > MAXJ ? MAXJ : p.count;
+    g_parts.assign((size_t)n, {});
+    for (int i = 0; i < n; i++) {
+        int np = p.j[i].nparts > MAX_PARTS ? MAX_PARTS : p.j[i].nparts;
+        for (int k = 0; k < np; k++) {
+            const char* s = p.j[i].part[k];
+            size_t len = 0;
+            while (len < PART_LEN && s[len]) len++;      // strnlen, sem NUL obrigatório
+            if (len) g_parts[(size_t)i].emplace_back(s, len);
+        }
+    }
+}
+
+void apply_trs(const PacoteTRS& p) {
+    if (!g_cb) return;
+    int n = p.count > MAXJ ? MAXJ : p.count;
+    if (n > (int)g_parts.size()) n = (int)g_parts.size();   // sem nomes ainda -> ignora
+    for (int i = 0; i < n; i++) {
+        const float* m = p.trsf[i];
+        gp_Trsf T;
+        T.SetValues(m[0], m[1], m[2],  m[3],
+                    m[4], m[5], m[6],  m[7],
+                    m[8], m[9], m[10], m[11]);
+        for (const std::string& name : g_parts[(size_t)i])
+            g_cb(i, name, T);
+    }
+    if (g_done) g_done();
+}
+
+void client_loop(int cli) {
+    std::vector<uint8_t> buf(8192);
+    size_t have = 0;
+    g_parts.clear();                     // nova ligação -> novos nomes
+
+    while (g_run) {
+        int n = (int)recv(cli, (char*)buf.data() + have,
+                          (int)(buf.size() - have), 0);
+        if (n <= 0) break;
+        have += (size_t)n;
+
+        size_t pos = 0;
+        while (have - pos >= 2) {
+            if (buf[pos] != HDR) { pos++; continue; }
+
+            size_t need;
+            switch (buf[pos + 1]) {
+                case SYNC_TRS:   need = sizeof(PacoteTRS);   break;
+                case SYNC_NOMES: need = sizeof(PacoteNomes); break;
+                default: pos++; continue;            // falso header
+            }
+            if (have - pos < need) break;            // pacote incompleto: espera mais
+
+            if (buf[pos + 1] == SYNC_TRS) {
+                PacoteTRS pkt;
+                std::memcpy(&pkt, buf.data() + pos, need);
+                apply_trs(pkt);
+            } else {
+                PacoteNomes pkt;
+                std::memcpy(&pkt, buf.data() + pos, need);
+                apply_nomes(pkt);
+            }
+            pos += need;
+        }
+        if (pos) {
+            std::memmove(buf.data(), buf.data() + pos, have - pos);
+            have -= pos;
+        }
+        if (have == buf.size()) have = 0;            // descarta lixo
+    }
+    CLOSE_SOCK(cli);
+}
+
+void server_loop(int port) {
+#ifdef _WIN32
+    WSADATA wsa; WSAStartup(MAKEWORD(2,2), &wsa);
+#endif
+    int srv = (int)socket(AF_INET, SOCK_STREAM, 0);
+    if (srv < 0) return;
+    int one = 1;
+    setsockopt(srv, SOL_SOCKET, SO_REUSEADDR, (const char*)&one, sizeof(one));
+
+    sockaddr_in sa{};
+    sa.sin_family      = AF_INET;
+    sa.sin_port        = htons((unsigned short)port);
+    sa.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+
+    if (bind(srv, (sockaddr*)&sa, sizeof(sa)) < 0) { CLOSE_SOCK(srv); return; }
+    if (listen(srv, 2) < 0)                       { CLOSE_SOCK(srv); return; }
+
+    while (g_run) {
+        int cli = (int)accept(srv, nullptr, nullptr);
+        if (cli < 0) break;
+        int one2 = 1;
+        setsockopt(cli, IPPROTO_TCP, TCP_NODELAY, (const char*)&one2, sizeof(one2));
+        client_loop(cli);
+    }
+    CLOSE_SOCK(srv);
+#ifdef _WIN32
+    WSACleanup();
+#endif
+}
+
+} // namespace
+
+int occt_joints_start(int port, PartTransformFn cb, FrameDoneFn done) {
+    if (g_run) return -1;
+    g_cb   = std::move(cb);
+    g_done = std::move(done);
+    g_run  = true;
+    try { g_thread = std::thread(server_loop, port); }
+    catch (...) { g_run = false; return -2; }
+    return 0;
+}
+
+void occt_joints_stop() {
+    g_run = false;
+    if (g_thread.joinable()) g_thread.join();
 }
 // region test
 void working1(const Handle(AIS_InteractiveContext) & ctx,
@@ -21550,7 +21793,7 @@ void fill_menu() {
   menu->add(
       "View/Transparent", FL_ALT + 't',
       [](Fl_Widget *mnu, void *ud) {
-		cotm(10);
+		// cotm(10);
         Fl_Menu_ *menu = static_cast<Fl_Menu_ *>(mnu);
         const Fl_Menu_Item *item =
             menu->mvalue(); // This gets the actually clicked item
@@ -22111,9 +22354,9 @@ int main(int argc, char **argv) {
   vsb.selection_color(FL_RED);
 
   Fl_Group::current(content);
-  cotm(4444);
+//   cotm(4444);
   scint_init(firstblock + secondblock, 0, lastblock, h - 0 - htable);
-  cotm(5555);
+//   cotm(5555);
 
   Fl_Group::current(content);
   helpv = new Fl_Help_View(firstblock, h - htable, w - firstblock, htable);
@@ -22185,6 +22428,201 @@ int main(int argc, char **argv) {
 // }).detach();
 // return 0;
 // return Fl::run();
+
+
+// std::atomic<bool> ativo{true};
+// auto th = iniciar_receptor_occt(ulua, ativo);
+// // ...
+// ativo.store(false, std::memory_order_release);
+// th.join();
+
+// occt_joints_start(5555, [](int idx, const gp_Trsf& T) {
+//     // if (idx < 0 || idx >= (int)ulua.size() || !ulua[idx]) return;
+// 	printf("occsocket\n");
+//     TopLoc_Location loc(T);
+// 	PrintLocation(loc);
+
+// 	// 1. Obtém a forma original (assumindo que guardaste uma cópia limpa)
+// 	TopoDS_Shape shapeOriginal = ulua["base"]->fshape; 
+	
+// 	// 2. Cria uma nova forma já transformada
+// 	TopoDS_Shape shapeTransformada = shapeOriginal.Moved(TopLoc_Location(T));
+	
+// 	// 3. Substitui a forma no AIS_Shape existente e força o redesenho
+// 	Handle(AIS_Shape) aisShape = Handle(AIS_Shape)::DownCast(ulua["base"]->ashape);
+// 	aisShape->Set(shapeTransformada);
+// 	aisShape->Redisplay(true); // true para atualizar o visualizador
+// 	return;
+
+
+
+// 	// ulua["roda_esq"]->cshape.Location(TopLoc_Location(T));
+// 	ctx->SetLocation(ulua["roda_esq"]->ashape, TopLoc_Location(T));
+// 	ctx->RecomputeSelectionOnly(ulua["roda_esq"]->ashape);
+// 	// ulua["roda_esq"]->ashape->SetLocalTransformation(loc);
+//     // ulua["roda_esq"]->fshape.Location(loc);   // top_location atualizado
+//     // ulua["roda_esq"]->fshape.Location(loc);   // top_location atualizado
+// 	// // ctx->Display(vlua[i]->ashape, 0);
+// 	ctx->Redisplay(ulua["roda_esq"]->ashape,0);
+// 	// view->Redraw();
+//     // Se tiveres AIS_Shape* para a parte, sincroniza também:
+//     // if (ulua[idx]->ais) {
+//     //     ulua[idx]->ais->SetLocalTransformation(loc);
+//     //     ctx->Redisplay(ulua[idx]->ais, Standard_False);
+//     // }
+// });
+
+
+// Call Fl::lock() once on the main thread before starting worker threads.
+// std::thread([]() {
+//     occt_joints_start(5555,
+//         [](int /*idx*/, const std::string& part, const gp_Trsf& T) {
+//             struct JointUpdate {
+//                 std::string part;
+//                 gp_Trsf trsf;
+//             };
+//             auto* payload = new JointUpdate{part, T};
+
+//             Fl::awake([](void* p) {
+//                 std::unique_ptr<JointUpdate> job(static_cast<JointUpdate*>(p));
+//                 auto it = ulua.find(job->part);
+//                 if (it != ulua.end() && it->second && it->second->ashape) {
+//                     ctx->SetLocation(it->second->ashape, TopLoc_Location(job->trsf));
+//                     UI::update();
+//                 }
+//             }, payload);
+//         },
+//         []() {
+//             Fl::awake([](void*) {
+//                 // UI::update();
+//                 if (view) {
+//                     view->Redraw();
+//                 }
+//             }, nullptr);
+//         }
+//     );
+// }).detach();
+
+// occt_joints_start(5555,
+//     [](int idx, const std::string& part, const gp_Trsf& T) {
+//         auto it = ulua.find(part);
+//         if (it == ulua.end() || !it->second) return;
+//         // it->second->fshape.Moved(TopLoc_Location(T));
+// 		// it->second->ashape->Redisplay(true);
+// 		// ctx->Redisplay(it->second->ashape,0);
+//         // // ctx->SetLocation(it->second->ashape, TopLoc_Location(T));
+// 		// printf("srotating\n"); 
+
+// 			TopoDS_Shape shapeTransformada = it->second->shape.Moved(TopLoc_Location(T));
+	
+// 	// 3. Substitui a forma no AIS_Shape existente e força o redesenho
+// 	Handle(AIS_Shape) aisShape = Handle(AIS_Shape)::DownCast(it->second->ashape);
+// 	aisShape->Set(shapeTransformada);
+// 	aisShape->Redisplay(0); // true para atualizar o visualizador
+//     },
+//     []() { 
+// 		Fl::awake(+[](void* p) { view->Redraw();});
+// 		// occv->redraw();
+// 		printf("rotating\n");
+// 	 });   // one redraw per packet
+
+//funciona
+// static std::mutex m;
+// static std::vector<std::pair<std::string, gp_Trsf>> cur, pub;
+// occt_joints_start(5555,
+//     [](int, const std::string& p, const gp_Trsf& T) { cur.emplace_back(p, T); },
+//     []() {
+//         { std::lock_guard l(m); pub = std::move(cur); }
+//         Fl::awake(+[](void*) {
+//             std::vector<std::pair<std::string, gp_Trsf>> v;
+//             { std::lock_guard l(m); v.swap(pub); }
+//             for (auto& [p, T] : v) if (auto it = ulua.find(p); it != ulua.end() && it->second) ctx->SetLocation(it->second->ashape, TopLoc_Location(T));
+//             if (!v.empty()) occv->redraw();
+//         });
+//         std::this_thread::sleep_for(std::chrono::milliseconds(16)); // Trava SÓ a thread TCP!
+//     });
+
+static std::mutex m;
+static std::vector<std::pair<std::string, gp_Trsf>> cur, pub;
+static std::atomic<bool> dirty{false};
+
+occt_joints_start(5555,
+    [](int, const std::string& p, const gp_Trsf& T) { cur.emplace_back(p, T); },
+    []() {
+        auto next = std::chrono::steady_clock::now() + std::chrono::milliseconds(10); // TICK_MS = 10
+        { std::lock_guard l(m); pub = std::move(cur); }
+        if (!dirty.exchange(true)) {
+            Fl::awake(+[](void*) {
+                dirty = false;
+                std::vector<std::pair<std::string, gp_Trsf>> v;
+                { std::lock_guard l(m); v.swap(pub); }
+                for (auto& [p, T] : v)
+                    if (auto it = ulua.find(p); it != ulua.end() && it->second){
+                        // ctx->SetLocation(it->second->ashape, TopLoc_Location(T));
+						TopoDS_Shape shapeTransformada = it->second->fshape.Moved(TopLoc_Location(T));
+						Handle(AIS_Shape) aisShape = Handle(AIS_Shape)::DownCast(it->second->ashape);
+						aisShape->Set(shapeTransformada);
+						aisShape->Redisplay(0);
+					}
+                if (!v.empty()) occv->redraw();
+            });
+        }
+        std::this_thread::sleep_until(next); // Garante no mínimo 10ms (TICK_MS) por pacote
+    });
+
+
+
+
+
+
+// thread([](){
+// occt_joints_start(5555,
+//     [](int idx, const std::string& part, const gp_Trsf& T) {
+//         auto it = ulua.find(part);
+//         if (it == ulua.end() || !it->second) return;
+//         ctx->SetLocation(it->second->ashape, TopLoc_Location(T));
+//     },
+//     []() { view->Redraw(); });   // one redraw per packet
+//     // []() { ctx->UpdateCurrentViewer(); });   // one redraw per packet
+// }).detach();
+// thread([](){
+// occt_joints_start(5555,
+//     [](int idx, const std::string& part, const gp_Trsf& T) {
+//         auto it = ulua.find(part);
+//         if (it == ulua.end() || !it->second) return;
+//         ctx->SetLocation(it->second->ashape, TopLoc_Location(T));
+//     },
+//     []() { view->Redraw(); });   // one redraw per packet
+//     // []() { ctx->UpdateCurrentViewer(); });   // one redraw per packet
+// }).detach();
+
+// thread([](){
+// occt_joints_start(5555,
+//     [](int idx, const std::string& part, const gp_Trsf& T) {
+//         auto it = ulua.find(part);
+//         if (it == ulua.end() || !it->second) return;
+//         ctx->SetLocation(it->second->ashape, TopLoc_Location(T));
+//     },
+//     []() { view->Redraw(); });   // one redraw per packet
+//     // []() { ctx->UpdateCurrentViewer(); });   // one redraw per packet
+// }).detach();
+
+// std::thread([]() {
+//     occt_joints_start(5555,
+//         [](int idx, const std::string& part, const gp_Trsf& T) {
+//             auto* fn = new std::function<void()>([part, T]() {
+//                 auto it = ulua.find(part);
+//                 if (it != ulua.end() && it->second)
+//                     ctx->SetLocation(it->second->ashape, TopLoc_Location(T));
+//             });
+//             Fl::awake(+[](void* p) { auto* f = static_cast<std::function<void()>*>(p); (*f)(); delete f; }, fn);
+//         },
+//         []() {
+//             Fl::awake(+[](void*) { ctx->UpdateCurrentViewer(); });
+//         }
+//     );
+// }).detach();
+
 
 	#ifndef __EMSCRIPTEN__
 	while (Fl::wait() > 0)

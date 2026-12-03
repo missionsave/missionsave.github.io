@@ -83,7 +83,7 @@
   "Cad": [
     {
 		"url__": "http://127.0.0.1:8080/cad/test.html",
-		"url_": "http://127.0.0.1:8080/cad/index.html",
+		"url-": "http://127.0.0.1:8080/cad/index.html",
 		"url": "https://missionsave.github.io/cad/index.html",
 		"urlnw": "/cad/index.html",
 		"workerid": 0,
@@ -95,6 +95,14 @@
     {
       "url": "https://docs.google.com/document/d/e/2PACX-1vRqN5sIZWpV3WFxLjIibTrkRalqyoIEqK9Qkf6alGsAXBbKLzneOWCRa1H5k3uEAL_zg77SVWOS9b-f/pub",
       "origin": "https://docs.google.com/document/d/1k_Ze8BuskVsRVch8C9ftcd2s3ZM46c8B7EWTfnemTL8/edit",
+      "workerid": 1,
+	  "notinmenu": 1
+    }
+  ],
+  "Wl_descriptive_report": [
+    {
+      "url": "https://docs.google.com/document/d/e/2PACX-1vSx7nAXDFwpxPNzMTm8Pi3tR4kG6f0PjrUNoFcLjsFmkJ0if7D0wvGTpHgT_dZuZN93IzU6mHeffRZi/pub",
+      "origin": "https://docs.google.com/document/d/14yKVfpIFYDK4vJ48yDwMpzfhC8HZF3hyDKodh0gYC7s/edit",
       "workerid": 1,
 	  "notinmenu": 1
     }

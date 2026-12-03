@@ -8,7 +8,7 @@
 
 
 
-gfwidth=800
+gfwidth=1800
 gfdepth=500
 gftheight=200
 acrthickness=3
@@ -62,11 +62,21 @@ Join()
 Arrayl(qtracks,0,gftheight)
 
 
-Part "filter"
+Part "base2"
 Mloc(gfwidth,gftheight*qtracks,-gfdepth,90)
 Rec(filter_width)
 Extrude(filter_height)
 
+
+Part "base_anexed_part"
+Mloc(gfwidth,gftheight*qtracks-100,-gfdepth,90)
+Rec(filter_width)
+Rotatelz(90)
+Extrude(filter_height)
+
+Part "ptest"
+Clone(base2)
+Movel(0,-filter_height)
 
 
 --do return end
