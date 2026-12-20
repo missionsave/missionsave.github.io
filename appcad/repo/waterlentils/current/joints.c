@@ -498,18 +498,7 @@ static void motion(angles pose, uint32_t duration_ms) {
            ticks, servos[0].angle, servo_count > 1 ? servos[1].angle : 0.0f);
 }
 // region global_scope, functions allowed
-const osgdr cfg[] = {
-	{ .angle = 0.0f, .anglemin = -180.0f, .anglemax = 180.0f,
-	  .rotatedir = 1,
-	  .rest_axisbegin = { 1800, 1600, -250 },
-	  .rest_axis      = { 0, 0, 1 },
-	  .parts          = { "base2", "base_anexed_part" } },
-	{ .angle = 0.0f, .anglemin = -90.0f, .anglemax = 90.0f,
-	  .rotatedir = 1,
-	  .rest_axisbegin = { 840, 1200, -460 },
-	  .rest_axis      = { 1, 0, 0 },
-	  .parts          = { "ptest" } }
-};
+#include "gscope.c"
 //global_scope_end
 int main(void) {
     servos_init(cfg, (int)(sizeof(cfg) / sizeof(cfg[0])));
@@ -525,14 +514,7 @@ int main(void) {
 
 
 	// region main_scope flow, no functions allowed
-    for (;;) {
-        printf("servos=%d\n", servo_count);
-        motion((angles){ 180, 90 }, 40000);
-        motion((angles){ -1, 45 },  40000);
-        motion((angles){ 10, 90 },  2000);
-        motion((angles){ 90, -1 },  20000);
-    }
-	
+#include "mscope.c"
 	//main_scope_end
 #ifdef SEND_OCCT
     occt_disconnect();

@@ -52,8 +52,8 @@
 !sideapp.cpp
 !GraphicsCostEstimator_patch.h
 
-!lua
-!/**/lua/*.lua
+# !repo
+# !/**/repo/waterlentils/current/*
 
 
 !stl
@@ -163,3 +163,15 @@ docs/cad/*
 *_v9*
 *delet*
 *.bak0*
+
+
+
+!repo
+!/**/repo/**
+
+**/repo/**
+!**/repo/*/
+!**/repo/*/*/
+!**/repo/*/*/*.lua
+!**/repo/*/*/*.c
+

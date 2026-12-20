@@ -1,5 +1,6 @@
 // Place your key bindings in this file to override the defaultsauto[]
 [
+
     {
         "key": "ctrl+shift+9",
         "command": "remove-empty-lines.inDocument",

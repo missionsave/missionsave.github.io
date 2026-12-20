@@ -1,0 +1,335 @@
+<!DOCTYPE html>
+<html lang="pt">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Musicoterapia - Binaural + Mascaramento (WASM)</title>
+
+    <style>
+        body > * {
+            border: none !important;
+            box-shadow: none !important;
+        }
+
+        body {
+            margin: 0;
+            background: #111;
+            color: #e0e0e0;
+            font-family: sans-serif;
+        }
+
+        .canvas-container {
+            visibility: hidden;
+            position: absolute;
+            top: 50px;
+            bottom: 0;
+            left: 0;
+            width: 100%;
+            background-color: #111;
+            overflow: hidden;
+        }
+
+        #canvas {
+            position: absolute;
+            top: 100px;
+            left: 125px;
+            width: 600px;
+            height: 420px;
+            background-color: #2f2f2f;
+            pointer-events: none;
+            z-index: 10;
+            outline: none;
+        }
+
+        canvas,
+        canvas:focus {
+            border: 0 !important;
+            outline: 0 !important;
+            box-shadow: none !important;
+            background: #111 !important;
+            display: block !important;
+        }
+
+        #webview-warning {
+            position: fixed;
+            bottom: 0;
+            left: 0;
+            right: 0;
+            padding: 6px;
+            background: #000;
+            color: #0f0;
+            font: 11px monospace;
+            z-index: 99999;
+            white-space: pre-wrap;
+        }
+    </style>
+</head>
+<body>
+
+    <div class="canvas-container">
+        <!-- Canvas partilhado entre FLTK e Emscripten -->
+        <canvas id="canvas" width="600" height="420" tabindex="0" autofocus
+                oncontextmenu="event.preventDefault()"></canvas>
+    </div>
+
+    <div id="webview-warning">Please wait...</div>
+
+    <!-- OffscreenCanvas polyfill (necessário para FLTK-WASM) -->
+    <script>
+        (function() {
+            if (typeof OffscreenCanvasRenderingContext2D !== 'undefined') {
+                const originalGet = Object.getOwnPropertyDescriptor(
+                    OffscreenCanvasRenderingContext2D.prototype, 'canvas').get;
+                Object.defineProperty(OffscreenCanvasRenderingContext2D.prototype, 'canvas', {
+                    get: originalGet,
+                    set: function(val) {
+                        console.warn("Emscripten tried to overwrite read-only 'canvas'. Handled.");
+                    },
+                    configurable: true,
+                    enumerable: true
+                });
+            }
+        })();
+    </script>
+
+    <!-- Ponte Web Audio: o C chama isto para tocar o buffer estéreo gerado -->
+    <script>
+        // Estado global do áudio
+        window.__audio = {
+            ctx: null,
+            source: null,
+            buffer: null,
+            tocando: false
+        };
+
+        // Inicializa o AudioContext (precisa de gesto do utilizador)
+        window.initAudio = function() {
+            if (!window.__audio.ctx) {
+                const AC = window.AudioContext || window.webkitAudioContext;
+                window.__audio.ctx = new AC({ sampleRate: 44100 });
+                console.log("AudioContext criado:", window.__audio.ctx.sampleRate, "Hz");
+            }
+            if (window.__audio.ctx.state === 'suspended') {
+                window.__audio.ctx.resume();
+            }
+        };
+
+        // Recebe um Float32Array intercalado L,R e toca-o
+        // duracao em segundos
+        window.tocarBuffer = function(interleaved, duracao) {
+            initAudio();
+            const ctx = window.__audio.ctx;
+
+            // Para qualquer reprodução anterior
+            if (window.__audio.source) {
+                try { window.__audio.source.stop(); } catch(e) {}
+                window.__audio.source = null;
+            }
+
+            const nFrames = interleaved.length / 2;
+            const buffer = ctx.createBuffer(2, nFrames, ctx.sampleRate);
+            const L = buffer.getChannelData(0);
+            const R = buffer.getChannelData(1);
+
+            for (let i = 0; i < nFrames; i++) {
+                L[i] = interleaved[2 * i];
+                R[i] = interleaved[2 * i + 1];
+            }
+
+            const src = ctx.createBufferSource();
+            src.buffer = buffer;
+            src.connect(ctx.destination);
+            src.start();
+            window.__audio.source = src;
+            window.__audio.tocando = true;
+
+            src.onended = function() {
+                window.__audio.tocando = false;
+                window.__audio.source = null;
+                console.log("Reprodução terminada.");
+            };
+
+            console.log("A tocar:", duracao.toFixed(1), "s,", nFrames, "frames");
+        };
+
+        // Para a reprodução
+        window.pararAudio = function() {
+            if (window.__audio.source) {
+                try { window.__audio.source.stop(); } catch(e) {}
+                window.__audio.source = null;
+            }
+            window.__audio.tocando = false;
+        };
+    </script>
+
+    <!-- Módulo Emscripten (FLTK + o teu código de musicoterapia) -->
+    <script type="module">
+        const dominioActual = window.location.origin;
+
+        var Module = {
+            canvas: document.getElementById('canvas'),
+
+            // Patches necessários para FLTK-WASM (mantidos do teu HTML original)
+            preRun: [function() {
+                // 1. Mock do DOM para o Worker
+                if (typeof document === 'undefined') {
+                    const dummyCtx = new Proxy({ canvas: globalThis, style: {} }, {
+                        get: (t, p) => p in t ? t[p] : function() { return t; },
+                        set: (t, p, v) => { t[p] = v; return true; }
+                    });
+                    const dummyEl = {
+                        style: {}, getContext: (type) => type === '2d' ? dummyCtx : null,
+                        appendChild: ()=>{}, removeChild: ()=>{}, setAttribute: ()=>{},
+                        getAttribute: ()=> '',
+                        addEventListener: ()=>{}, removeEventListener: ()=>{},
+                        getBoundingClientRect: ()=> ({top:0,left:0,width:600,height:420})
+                    };
+                    globalThis.document = {
+                        createElement: () => dummyEl,
+                        getElementById: () => dummyEl,
+                        querySelector: () => dummyEl,
+                        getElementsByTagName: (n) => n === 'script'
+                            ? [{src: globalThis.location?.href || ''}] : [dummyEl],
+                        body: dummyEl,
+                        location: globalThis.location || {href:''},
+                        currentScript: null
+                    };
+                }
+
+                // 2. Proteção contra .restore nulo
+                if (typeof Object.prototype !== 'undefined' && !('restore' in Object.prototype)) {
+                    Object.defineProperty(Object.prototype, 'restore',
+                        { value: function(){}, writable: true, configurable: true });
+                }
+
+                // 3. Patch WebAssembly.promising
+                if (typeof WebAssembly.promising === 'function') {
+                    const origGet = WebAssembly.Table.prototype.get;
+                    const cache = new WeakMap();
+                    WebAssembly.Table.prototype.get = function(i) {
+                        const f = origGet.call(this, i);
+                        if (typeof f !== 'function') return f;
+                        let w = cache.get(f);
+                        if (!w) { w = WebAssembly.promising(f); cache.set(f, w); }
+                        return w;
+                    };
+                }
+
+                // 4. Patch ImageData com SharedArrayBuffer
+                const OriginalImageData = globalThis.ImageData;
+                if (OriginalImageData) {
+                    globalThis.ImageData = function(...args) {
+                        if (args[0] instanceof Uint8ClampedArray &&
+                            args[0].buffer instanceof SharedArrayBuffer) {
+                            args[0] = new Uint8ClampedArray(args[0]);
+                        }
+                        return Reflect.construct(OriginalImageData, args,
+                            new.target || globalThis.ImageData);
+                    };
+                    globalThis.ImageData.prototype = OriginalImageData.prototype;
+                }
+
+                // 5. Auto-recuperação do GLctx
+                let currentRun = globalThis.runEmAsmFunction;
+                if (typeof globalThis.runEmAsmFunction === 'function') {
+                    globalThis.runEmAsmFunction = function() {
+                        if ((typeof GLctx === 'undefined' || !GLctx) &&
+                            globalThis.GL?.currentContext?.gl) {
+                            globalThis.GLctx = globalThis.GL.currentContext.gl;
+                        }
+                        try { return currentRun.apply(this, arguments); }
+                        catch(e) { return 0; }
+                    };
+                }
+            }],
+
+            // Redireciona .data/.wasm para /compact/ (ajusta se necessário)
+            locateFile: function(path, prefix) {
+                if (path.endsWith('.data') || path.endsWith('.wasm')) {
+                    return `${dominioActual}/compact/${path}`;
+                }
+                return prefix + path;
+            },
+
+            // Expõe as funções JS que o C vai chamar
+            // (o C chama via EM_JS ou via ccall com 'tocarBuffer')
+            onRuntimeInitialized: function() {
+                console.log("Musicoterapia WASM pronta.");
+            }
+        };
+
+        // Importa o .mjs gerado pelo em++
+        const { default: createModule } = await import(`/compact/musicoterapia_gui.mjs`);
+
+        createModule(Module).then(async (instance) => {
+            // Captura de erros
+            window.addEventListener('error', e =>
+                console.error('Erro global:', e.error));
+            window.addEventListener('unhandledrejection', e =>
+                console.error('Promise rejeitada:', e.reason));
+
+            // Fonte (opcional; o teu app não usa TTF, mas o FLTK pode precisar)
+            try {
+                const font = new FontFace(
+                    'DejaVu Sans',
+                    'url("/compact/DejaVuSans-Bold.ttf")',
+                    { weight: '700', style: 'normal' }
+                );
+                await font.load();
+                document.fonts.add(font);
+                console.log('Font loaded:', font.family);
+            } catch (e) {
+                console.warn('Font loading falhou (opcional):', e);
+            }
+
+            // FLTK: move o canvas para o container fltk e ajusta geometria
+            const fltk = document.querySelector('[id^="fltk"]');
+            if (fltk) {
+                fltk.appendChild(document.getElementById('canvas'));
+            }
+
+            if (typeof instance._resize_event === 'function') {
+                const container = document.querySelector('.canvas-container');
+                const topHeader = document.getElementById('topheaderid');
+                if (topHeader) {
+                    container.style.top =
+                        topHeader.getBoundingClientRect().height + 'px';
+                }
+                const rect = container.getBoundingClientRect();
+                instance._resize_event(rect.left, rect.top, rect.width, rect.height);
+                if (typeof instance._update_web_canvas_geometry_ === 'function') {
+                    instance._update_web_canvas_geometry_();
+                }
+                container.style.visibility = 'visible';
+            }
+
+            // Foco do canvas
+            {
+                const canvas = document.getElementById('canvas');
+                function lockFocus() {
+                    if (document.activeElement !== canvas) {
+                        canvas.focus({ preventScroll: true });
+                    }
+                }
+                window.addEventListener('DOMContentLoaded', lockFocus);
+                canvas.addEventListener('blur', () => setTimeout(lockFocus, 0));
+                document.addEventListener('pointerdown', () => setTimeout(lockFocus, 0));
+                window.addEventListener('focus', lockFocus);
+            }
+
+            // Expõe as funções de áudio ao C via Module
+            instance.tocarBufferJS = window.tocarBuffer;
+            instance.pararAudioJS  = window.pararAudio;
+            instance.initAudioJS   = window.initAudio;
+
+            document.getElementById('webview-warning').innerText =
+                "Pronto. Use fones de ouvido estéreo.";
+        }).catch((err) => {
+            console.error('Emscripten initialization failed:', err);
+            document.getElementById('webview-warning').innerText =
+                "Falha ao carregar WASM. Ver consola.";
+        });
+    </script>
+
+</body>
+</html>

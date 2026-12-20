@@ -8255,7 +8255,7 @@ ctx->SetPixelTolerance(customPixelTolerance);
 void lua_str(const string &str, bool isfile);
 void lua_str_realtime(const string &str);
 string currfilename = "";
-
+void helpupd();
 struct scint : public fl_scintilla {
   scint(int X, int Y, int W, int H, const char *l = 0)
       : fl_scintilla(X, Y, W, H, l) {
@@ -8266,6 +8266,7 @@ struct scint : public fl_scintilla {
 	  breakpoint=-1;
       hints = {"Part"};
       lua_str(filename, 1);
+	  helpupd();
       win->label(string(std::filesystem::path(filename).stem().string()+" MissionCad").c_str());
 	//   mhide.clear();
 	//   msolo.clear();
@@ -8459,7 +8460,7 @@ $pname<br> $point $edge
 <font color="Blue"> $pointr</font>
 <br>$mass
 <br><font color="Red">$error</font>
-<br><font color="Bue">$gentime</font>
+<br><font color="Bue">$project_name $filename $gentime</font>
 </font>
 </body>
 </html>
@@ -8474,6 +8475,8 @@ $pname<br> $point $edge
     replace_All(html, "$mass", mass);
     replace_All(html, "$error", error);
     replace_All(html, "$gentime", gentime);
+    replace_All(html, "$project_name", editor->project_name);
+    replace_All(html, "$filename", editor->filename);
 
     //  helpv->value(html.c_str());
 	// fl_awake([html = std::move(html)]() mutable {
@@ -8484,6 +8487,9 @@ $pname<br> $point $edge
   }
 
 } help;
+void helpupd(){
+	help.upd();
+}
 
 // region highlight
 void clearHighlight(Handle(AIS_InteractiveContext) & m_context) {
@@ -21412,8 +21418,9 @@ void server_loop(int port) {
 
     if (bind(srv, (sockaddr*)&sa, sizeof(sa)) < 0) { CLOSE_SOCK(srv); return; }
     if (listen(srv, 2) < 0)                       { CLOSE_SOCK(srv); return; }
-
+cotm("uart",0);
     while (g_run) {
+		cotm("uart",1);
         int cli = (int)accept(srv, nullptr, nullptr);
         if (cli < 0) break;
         int one2 = 1;
@@ -22276,7 +22283,8 @@ void fill_menu() {
 //   emscripten::function("fltk_run", &fltk_run, emscripten::async());
 // }
 void minit(){
-	setscint(editor, editor->folder + "waterlentils.lua");
+	setscint(editor, editor->folder+editor->filename);
+	// setscint(editor, editor->folder + "waterlentils.lua");
 	// setscint(editor, editor->folder + editor->vfiles[0].filename);
 	
 	editor->callbackOnload();
