@@ -1,5 +1,6 @@
 // fl_scintilla.cpp - Scintilla editor widget for FLTK (Lua editing, folding, find box, breakpoints, file menu)
 
+#include <FL/Enumerations.H>
 #include <FL/Fl_Menu_Item.H>
 #pragma region Includes_globals
 #ifndef SC_CP_UTF8
@@ -221,7 +222,28 @@ std::tuple<int, int> fl_scintilla::csearch(const char* needle, bool dirDown, int
 #pragma region menu
 
 static void saveCb(Fl_Widget*, void* ud) {
-    auto* vs = static_cast<fl_scintilla*>(ud);
+    auto* editor = static_cast<fl_scintilla*>(ud);
+	std::system("pkill -x joints_test >/dev/null 2>&1");
+	if(std::filesystem::path(editor->filename).extension().string() ==".c"){
+		editor->save(); editor->update_menu();
+
+		thread([editor]{ 
+			string s=editor->filename;
+			s.replace(s.rfind('/') + 1, std::string::npos, "joints.c");
+			string cmd =
+			"gcc -std=c2x -O2 -DTEST_MAIN -DSEND_OCCT "+s+" -lm -pthread -o joints_test "
+			"&& ./joints_test -static";
+
+			int rc = std::system(cmd.c_str());
+			if (rc != 0) {
+				std::cerr << "Command failed with status: " << rc << "\n";
+				return ;
+			}
+		}).detach();
+		return;
+	}
+	editor->save(); editor->update_menu();
+	if (editor->callbackOnload) editor->callbackOnload();
 }
 static void menu_callback(Fl_Widget* w, void* data) {
 	auto* menu = (Fl_Menu_Bar*)w;
@@ -252,7 +274,7 @@ static void menu_callback_c(Fl_Widget* w, void* data) {
 	// vs->project_name=vs->folder + m->label();
 	if (!path.empty() && path.back() == '*') path.pop_back();  // "modified" marker
 	setscint(vs, path);
-	if (vs->callbackOnload) vs->callbackOnload();  // run after file is opened
+	// if (vs->callbackOnload) vs->callbackOnload();  // run after file is opened
 	vs->update_menu();
 }
 std::string currentTimestamp() {
@@ -387,7 +409,7 @@ void fl_scintilla::update_menu() {
 
 	fmb->add("Files", 0, 0, 0, FL_SUBMENU);
 	fmb->add("Files/New", 0, newFileCb, this, 0);
-	fmb->add("Files/Save", 0, saveCb, this, 0);
+	fmb->add("Files/Save", FL_CTRL+'s', saveCb, this, 0);
 	fmb->add("Files/Save Current Version", 0, saveVersionCb, this, FL_MENU_DIVIDER);
 	fmb->add("JFB", 0, 0, 0, FL_SUBMENU);  // filled on click, see MyMenuBar::handle
 
@@ -593,7 +615,8 @@ int fl_scintilla::handle(int e) {
 		if (Fl::event_state(FL_CTRL)) {
 			switch (key) {
 				case 'b': return 0;
-				case 's': save(); update_menu(); return 0;
+				// case 's': save(); update_menu(); return 0;
+				case 's':  return Fl_Scintilla::handle(e);
 				case 'f': searchshow(); return 1;
 				case 'q': toggle_comment(); return 1;
 			}

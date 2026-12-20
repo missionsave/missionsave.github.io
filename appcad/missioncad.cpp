@@ -8299,6 +8299,7 @@ int scint::handle(int e) {
   // 	lua_str(filename,1);
   // 	return 1;
   // }
+  if(0)
   if (e == FL_KEYDOWN && Fl::event_state(FL_CTRL) && Fl::event_key() == 's') {
     fl_scintilla::handle(e);
     // cotm("f2",filename)
