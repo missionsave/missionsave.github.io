@@ -2,35 +2,35 @@
 	"equity":	0,
 	"starting_equity":	41.65862249,
 	"peak_equity":	46.24233262,
-	"total_fees_paid":	12.726854816,
+	"total_fees_paid":	12.727096976,
 	"trading_halted_until":	1797837629,
-	"last_run":	1797861668,
+	"last_run":	1797865263,
 	"positions":	[{
-			"symbol":	"BNB_USDT",
-			"side":	"LONG",
-			"strategy":	"trend_exhaustion",
-			"exchange":	"MEXC",
-			"quantity":	0,
-			"entry_price":	439.77,
-			"sl":	433.353,
-			"tp":	452.604,
-			"trailing":	446.187,
-			"timestamp":	1797861666,
-			"partial_taken":	false,
-			"orig_risk_distance":	6.4169999999999732
-		}, {
 			"symbol":	"CRV_USDT",
 			"side":	"LONG",
 			"strategy":	"rsi_mean_rev",
 			"exchange":	"MEXC",
 			"quantity":	0,
-			"entry_price":	0.1286,
-			"sl":	0.12634285714285715,
-			"tp":	0.13311428571428571,
-			"trailing":	0.13085714285714284,
-			"timestamp":	1797861668,
+			"entry_price":	0.1285,
+			"sl":	0.12612857142857142,
+			"tp":	0.13324285714285714,
+			"trailing":	0.13087142857142858,
+			"timestamp":	1797865262,
 			"partial_taken":	false,
-			"orig_risk_distance":	0.0022571428571428465
+			"orig_risk_distance":	0.00237142857142858
+		}, {
+			"symbol":	"JTO_USDT",
+			"side":	"LONG",
+			"strategy":	"rsi_mean_rev",
+			"exchange":	"MEXC",
+			"quantity":	0,
+			"entry_price":	0.1385,
+			"sl":	0.13495714285714289,
+			"tp":	0.14558571428571429,
+			"trailing":	0.14204285714285714,
+			"timestamp":	1797865262,
+			"partial_taken":	false,
+			"orig_risk_distance":	0.0035428571428571254
 		}],
 	"strategies":	[{
 			"name":	"trend_exhaustion",
@@ -1374,9 +1374,15 @@
 			"return":	0
 		}, {
 			"strategy":	"trend_exhaustion",
-			"return":	null
+			"return":	0
 		}, {
 			"strategy":	"trend_exhaustion",
+			"return":	0
+		}, {
+			"strategy":	"trend_exhaustion",
+			"return":	null
+		}, {
+			"strategy":	"rsi_mean_rev",
 			"return":	null
 		}]
 }
