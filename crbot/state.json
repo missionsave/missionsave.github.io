@@ -2,35 +2,35 @@
 	"equity":	0,
 	"starting_equity":	41.65862249,
 	"peak_equity":	46.24233262,
-	"total_fees_paid":	12.727096976,
+	"total_fees_paid":	12.728037728,
 	"trading_halted_until":	1797837629,
-	"last_run":	1797865263,
+	"last_run":	1797868871,
 	"positions":	[{
+			"symbol":	"AVAX_USDT",
+			"side":	"LONG",
+			"strategy":	"trend_exhaustion",
+			"exchange":	"MEXC",
+			"quantity":	0,
+			"entry_price":	5.752,
+			"sl":	5.6540857142857144,
+			"tp":	5.94782857142857,
+			"trailing":	5.8499142857142852,
+			"timestamp":	1797868870,
+			"partial_taken":	false,
+			"orig_risk_distance":	0.0979142857142854
+		}, {
 			"symbol":	"CRV_USDT",
 			"side":	"LONG",
 			"strategy":	"rsi_mean_rev",
 			"exchange":	"MEXC",
 			"quantity":	0,
-			"entry_price":	0.1285,
-			"sl":	0.12612857142857142,
-			"tp":	0.13324285714285714,
-			"trailing":	0.13087142857142858,
-			"timestamp":	1797865262,
+			"entry_price":	0.1277,
+			"sl":	0.1254,
+			"tp":	0.1323,
+			"trailing":	0.13,
+			"timestamp":	1797868871,
 			"partial_taken":	false,
-			"orig_risk_distance":	0.00237142857142858
-		}, {
-			"symbol":	"JTO_USDT",
-			"side":	"LONG",
-			"strategy":	"rsi_mean_rev",
-			"exchange":	"MEXC",
-			"quantity":	0,
-			"entry_price":	0.1385,
-			"sl":	0.13495714285714289,
-			"tp":	0.14558571428571429,
-			"trailing":	0.14204285714285714,
-			"timestamp":	1797865262,
-			"partial_taken":	false,
-			"orig_risk_distance":	0.0035428571428571254
+			"orig_risk_distance":	0.0022999999999999965
 		}],
 	"strategies":	[{
 			"name":	"trend_exhaustion",
@@ -1380,6 +1380,12 @@
 			"return":	0
 		}, {
 			"strategy":	"trend_exhaustion",
+			"return":	0
+		}, {
+			"strategy":	"rsi_mean_rev",
+			"return":	0
+		}, {
+			"strategy":	"rsi_mean_rev",
 			"return":	null
 		}, {
 			"strategy":	"rsi_mean_rev",
