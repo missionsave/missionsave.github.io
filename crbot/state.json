@@ -2,35 +2,35 @@
 	"equity":	0,
 	"starting_equity":	41.65862249,
 	"peak_equity":	46.24233262,
-	"total_fees_paid":	12.903392864,
+	"total_fees_paid":	12.911300864,
 	"trading_halted_until":	1797837629,
-	"last_run":	1797915671,
+	"last_run":	1797919263,
 	"positions":	[{
 			"symbol":	"AVAX_USDT",
 			"side":	"LONG",
 			"strategy":	"trend_exhaustion",
 			"exchange":	"MEXC",
 			"quantity":	0,
-			"entry_price":	5.702,
-			"sl":	5.6172285714285719,
-			"tp":	5.8715428571428561,
-			"trailing":	5.786771428571428,
-			"timestamp":	1797915670,
+			"entry_price":	5.647,
+			"sl":	5.5554928571428581,
+			"tp":	5.8300142857142845,
+			"trailing":	5.7385071428571424,
+			"timestamp":	1797919262,
 			"partial_taken":	false,
-			"orig_risk_distance":	0.084771428571428054
+			"orig_risk_distance":	0.091507142857142121
 		}, {
-			"symbol":	"PEPE_USDT",
+			"symbol":	"BNB_USDT",
 			"side":	"LONG",
-			"strategy":	"momentum_scalper",
+			"strategy":	"trend_exhaustion",
 			"exchange":	"MEXC",
 			"quantity":	0,
-			"entry_price":	3.9204e-06,
-			"sl":	3.88992857142857e-06,
-			"tp":	3.966107142857143e-06,
-			"trailing":	3.9508714285714286e-06,
-			"timestamp":	1797915671,
+			"entry_price":	437.78,
+			"sl":	431.28414285714285,
+			"tp":	450.77171428571421,
+			"trailing":	444.27585714285709,
+			"timestamp":	1797919263,
 			"partial_taken":	false,
-			"orig_risk_distance":	3.0471428571428834e-08
+			"orig_risk_distance":	6.49585714285712
 		}],
 	"strategies":	[{
 			"name":	"trend_exhaustion",
@@ -1464,9 +1464,15 @@
 			"return":	0
 		}, {
 			"strategy":	"trend_exhaustion",
-			"return":	null
+			"return":	0
 		}, {
 			"strategy":	"trend_exhaustion",
+			"return":	0
+		}, {
+			"strategy":	"trend_exhaustion",
+			"return":	null
+		}, {
+			"strategy":	"momentum_scalper",
 			"return":	null
 		}]
 }
