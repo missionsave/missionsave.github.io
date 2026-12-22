@@ -2,35 +2,35 @@
 	"equity":	0,
 	"starting_equity":	41.65862249,
 	"peak_equity":	46.24233262,
-	"total_fees_paid":	12.798670592,
+	"total_fees_paid":	12.799601664,
 	"trading_halted_until":	1797837629,
-	"last_run":	1797897671,
+	"last_run":	1797901276,
 	"positions":	[{
-			"symbol":	"BNB_USDT",
-			"side":	"SHORT",
+			"symbol":	"AVAX_USDT",
+			"side":	"LONG",
 			"strategy":	"trend_exhaustion",
 			"exchange":	"MEXC",
 			"quantity":	0,
-			"entry_price":	441.81,
-			"sl":	447.56328571428571,
-			"tp":	430.30342857142864,
-			"trailing":	436.05671428571429,
-			"timestamp":	1797897670,
+			"entry_price":	5.691,
+			"sl":	5.6073785714285718,
+			"tp":	5.858242857142856,
+			"trailing":	5.7746214285714279,
+			"timestamp":	1797901275,
 			"partial_taken":	false,
-			"orig_risk_distance":	5.75328571428571
+			"orig_risk_distance":	0.083621428571428069
 		}, {
-			"symbol":	"ETH_USDT",
-			"side":	"SHORT",
-			"strategy":	"trend_exhaustion",
+			"symbol":	"CRV_USDT",
+			"side":	"LONG",
+			"strategy":	"rsi_mean_rev",
 			"exchange":	"MEXC",
 			"quantity":	0,
-			"entry_price":	1486.15,
-			"sl":	1515.0889285714286,
-			"tp":	1428.2721428571431,
-			"trailing":	1457.2110714285716,
-			"timestamp":	1797897671,
+			"entry_price":	0.1282,
+			"sl":	0.12584285714285717,
+			"tp":	0.13291428571428571,
+			"trailing":	0.13055714285714284,
+			"timestamp":	1797901276,
 			"partial_taken":	false,
-			"orig_risk_distance":	28.9389285714285
+			"orig_risk_distance":	0.0023571428571428354
 		}],
 	"strategies":	[{
 			"name":	"trend_exhaustion",
@@ -1434,9 +1434,15 @@
 			"return":	0
 		}, {
 			"strategy":	"trend_exhaustion",
-			"return":	null
+			"return":	0
 		}, {
 			"strategy":	"rsi_mean_rev",
+			"return":	0
+		}, {
+			"strategy":	"trend_exhaustion",
+			"return":	null
+		}, {
+			"strategy":	"trend_exhaustion",
 			"return":	null
 		}]
 }
